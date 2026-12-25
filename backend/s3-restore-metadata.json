@@ -1,0 +1,5 @@
+{
+  "DestinationBucketName": "cloudguard-restore-924408031764-20261225",
+  "EncryptionType": "SSE-S3",
+  "RestoreLatestVersionsUpTo": "1"
+}

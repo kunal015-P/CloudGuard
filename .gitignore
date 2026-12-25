@@ -1,25 +1,15 @@
-
-# Python virtual environments
 venv/
-.venv/
-env/
-
-# Python cache
 __pycache__/
-*.py[cod]
-
-# Environment variables and secrets
+*.pyc
 .env
-.env.*
-!.env.example
 
-# IDE files
-.vscode/
-.idea/
+node_modules/
+frontend/node_modules/
+frontend/dist/
 
-# Logs
+.aws/
+*.pem
+
+restored_api.py
+s3-restore-metadata.json
 *.log
-
-# Operating system
-.DS_Store
-

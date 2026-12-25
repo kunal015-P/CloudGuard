@@ -1,5 +1,7 @@
 
 import boto3
+import uuid
+from botocore.exceptions import ClientError
 
 # Existing backup resources are in Virginia.
 BACKUP_REGION = "us-east-1"
@@ -215,3 +217,211 @@ def get_ec2_instances():
                 })
 
     return instances
+
+
+def get_rds_instances():
+    rds = boto3.client("rds", region_name=EC2_REGION)
+
+    paginator = rds.get_paginator("describe_db_instances")
+
+    databases = []
+
+    for page in paginator.paginate():
+        for db in page.get("DBInstances", []):
+
+            databases.append({
+                "db_instance_identifier": db.get("DBInstanceIdentifier"),
+                "engine": db.get("Engine"),
+                "engine_version": db.get("EngineVersion"),
+                "status": db.get("DBInstanceStatus"),
+                "instance_class": db.get("DBInstanceClass"),
+                "storage_gb": db.get("AllocatedStorage"),
+                "multi_az": db.get("MultiAZ"),
+                "backup_retention_days": db.get("BackupRetentionPeriod"),
+                "availability_zone": db.get("AvailabilityZone"),
+                "arn": db.get("DBInstanceArn")
+            })
+
+    return databases
+
+def get_s3_buckets():
+    s3 = boto3.client("s3")
+
+    response = s3.list_buckets()
+    buckets = []
+
+    for bucket in response.get("Buckets", []):
+        bucket_name = bucket["Name"]
+
+        location = s3.get_bucket_location(
+            Bucket=bucket_name
+        ).get("LocationConstraint") or "us-east-1"
+
+        versioning = s3.get_bucket_versioning(
+            Bucket=bucket_name
+        )
+
+        try:
+            encryption = s3.get_bucket_encryption(Bucket=bucket_name)
+            encryption_enabled = True
+        except ClientError as error:
+            if error.response["Error"]["Code"] == "ServerSideEncryptionConfigurationNotFoundError":
+                encryption_enabled = False
+            else:
+                raise
+
+        buckets.append({
+            "name": bucket_name,
+            "region": location,
+            "creation_date": (
+                bucket["CreationDate"].isoformat()
+                if bucket.get("CreationDate") else None
+            ),
+            "versioning": versioning.get("Status", "Disabled"),
+            "encryption_enabled": encryption_enabled
+        })
+
+    return buckets
+
+def get_s3_buckets():
+    s3 = boto3.client("s3")
+
+    response = s3.list_buckets()
+    buckets = []
+
+    for bucket in response.get("Buckets", []):
+        bucket_name = bucket["Name"]
+
+        location = s3.get_bucket_location(
+            Bucket=bucket_name
+        ).get("LocationConstraint") or "us-east-1"
+
+        versioning = s3.get_bucket_versioning(
+            Bucket=bucket_name
+        )
+
+        try:
+            s3.get_bucket_encryption(Bucket=bucket_name)
+            encryption_enabled = True
+
+        except ClientError as error:
+            code = error.response["Error"]["Code"]
+
+            if code == "ServerSideEncryptionConfigurationNotFoundError":
+                encryption_enabled = False
+            else:
+                raise
+
+        buckets.append({
+            "name": bucket_name,
+            "region": location,
+            "creation_date": (
+                bucket["CreationDate"].isoformat()
+                if bucket.get("CreationDate") else None
+            ),
+            "versioning": versioning.get("Status", "Disabled"),
+            "encryption_enabled": encryption_enabled
+        })
+
+    return buckets
+
+def get_restore_metadata(
+    recovery_point_arn,
+    vault_name,
+    region_name="us-east-2"
+):
+    client = get_backup_client(region_name)
+
+    response = client.get_recovery_point_restore_metadata(
+        BackupVaultName=vault_name,
+        RecoveryPointArn=recovery_point_arn
+    )
+
+    return {
+        "recovery_point_arn": response.get("RecoveryPointArn"),
+        "resource_type": response.get("ResourceType"),
+        "restore_metadata": response.get("RestoreMetadata", {})
+    }
+
+def start_ec2_restore(
+    recovery_point_arn,
+    metadata,
+    iam_role_arn,
+    region_name="us-east-2"
+):
+    client = get_backup_client(region_name)
+
+    # Remove references to the original network interface.
+    metadata = metadata.copy()
+    metadata.pop("NetworkInterfaces", None)
+
+    # Preserve the subnet and security group configuration.
+    metadata["SubnetId"] = "subnet-0024f7ceacce73bb5"
+
+    metadata["SecurityGroupIds"] = '["sg-07952cf8f574d0393"]'
+
+    # Avoid attaching the original application role automatically.
+    metadata.pop("IamInstanceProfileName", None)
+
+    response = client.start_restore_job(
+        RecoveryPointArn=recovery_point_arn,
+        Metadata=metadata,
+        IamRoleArn=iam_role_arn,
+        IdempotencyToken=str(uuid.uuid4())
+    )
+
+    return {
+        "restore_job_id": response.get("RestoreJobId"),
+        "status": "submitted"
+    }
+
+
+def get_restore_job(restore_job_id, region_name="us-east-2"):
+    client = get_backup_client(region_name)
+
+    response = client.describe_restore_job(
+        RestoreJobId=restore_job_id
+    )
+
+    return {
+        "restore_job_id": response.get("RestoreJobId"),
+        "status": response.get("Status"),
+        "status_message": response.get("StatusMessage"),
+        "resource_type": response.get("ResourceType"),
+        "created_resource_arn": response.get("CreatedResourceArn"),
+        "creation_date": (
+            response["CreationDate"].isoformat()
+            if response.get("CreationDate") else None
+        ),
+        "completion_date": (
+            response["CompletionDate"].isoformat()
+            if response.get("CompletionDate") else None
+        )
+    }
+
+
+def get_restore_jobs(region_name="us-east-2"):
+    client = get_backup_client(region_name)
+
+    paginator = client.get_paginator("list_restore_jobs")
+
+    jobs = []
+
+    for page in paginator.paginate():
+        for job in page.get("RestoreJobs", []):
+            jobs.append({
+                "restore_job_id": job.get("RestoreJobId"),
+                "status": job.get("Status"),
+                "resource_type": job.get("ResourceType"),
+                "created_resource_arn": job.get("CreatedResourceArn"),
+                "creation_date": (
+                    job["CreationDate"].isoformat()
+                    if job.get("CreationDate") else None
+                ),
+                "completion_date": (
+                    job["CompletionDate"].isoformat()
+                    if job.get("CompletionDate") else None
+                )
+            })
+
+    return jobs
