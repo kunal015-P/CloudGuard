@@ -17,7 +17,8 @@ from app.services.aws_backup import (
     get_restore_metadata,
     start_ec2_restore,
     get_restore_job,
-    get_restore_jobs
+    get_restore_jobs,
+    assign_rds_to_backup_plan
 )
 
 router = APIRouter(
@@ -414,4 +415,44 @@ def retrieve_restore_job(
 
     except (BotoCoreError, ClientError) as error:
         raise HTTPException(status_code=502, detail=str(error))
+
+class RDSBackupAssignmentRequest(BaseModel):
+    plan_id: str
+    db_instance_arn: str
+    iam_role_arn: str
+    selection_name: str = "CloudGuard-RDS-Selection"
+    region: str = "us-east-2"
+    confirm_assignment: bool = False
+
+
+@router.post("/assignments/rds")
+def assign_rds_backup(request: RDSBackupAssignmentRequest):
+
+    if not request.confirm_assignment:
+        raise HTTPException(
+            status_code=400,
+            detail="Set confirm_assignment=true to confirm the assignment."
+        )
+
+    try:
+        result = assign_rds_to_backup_plan(
+            plan_id=request.plan_id,
+            db_instance_arn=request.db_instance_arn,
+            iam_role_arn=request.iam_role_arn,
+            selection_name=request.selection_name,
+            region_name=request.region
+        )
+
+        return {
+            "status": "success",
+            "message": "RDS database assigned to backup plan.",
+            "data": result
+        }
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except (ClientError, BotoCoreError) as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 

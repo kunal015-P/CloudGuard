@@ -7,6 +7,7 @@ const API = '/api/backup'
 function App() {
   const [ec2, setEc2] = useState([])
   const [s3, setS3] = useState([])
+  const [rds, setRds] = useState([])
   const [plans, setPlans] = useState([])
   const [points, setPoints] = useState([])
   const [jobs, setJobs] = useState([])
@@ -22,16 +23,18 @@ function App() {
       const results = await Promise.all([
         axios.get(`${API}/resources/ec2`),
         axios.get(`${API}/resources/s3`),
+        axios.get(`${API}/resources/rds`),
         axios.get(`${API}/plans?region=us-east-2`),
         axios.get(`${API}/recovery-points?region=us-east-2`),
         axios.get(`${API}/jobs?region=us-east-2`),
         axios.get(`${API}/restore/jobs?region=us-east-2`)
       ])
 
-      const [e, s, p, r, j, rs] = results
+      const [e, s, db, p, r, j, rs] = results
 
       setEc2(e.data.instances || [])
       setS3(s.data.buckets || [])
+      setRds(db.data.databases || [])
       setPlans(p.data.plans || [])
       setPoints(r.data.recovery_points || [])
       setJobs(j.data.jobs || [])
@@ -60,6 +63,7 @@ function App() {
         <a className="active">Dashboard</a>
         <a>EC2 Resources</a>
         <a>S3 Storage</a>
+        <a>RDS Databases</a>
         <a>Backup Plans</a>
         <a>Recovery History</a>
       </aside>
@@ -83,6 +87,10 @@ function App() {
             <strong>{ec2.length}</strong>
           </div>
           <div className="card">
+            <h3>RDS Databases</h3>
+            <strong>{rds.length}</strong>
+          </div>
+          <div className="card">
             <h3>S3 Buckets</h3>
             <strong>{s3.length}</strong>
           </div>
@@ -104,6 +112,23 @@ function App() {
               <span>{item.state || item.State || 'Available'}</span>
             </div>
           ))}
+        </section>
+
+        <section className="panel">
+          <h2>RDS Databases</h2>
+          {rds.length === 0 ? (
+            <p>No RDS databases found in us-east-2.</p>
+          ) : (
+            rds.map((db, i) => (
+              <div className="row" key={i}>
+                <div>
+                  <strong>{db.identifier || db.DBInstanceIdentifier}</strong>
+                  <small>{db.engine || db.Engine} | {db.instance_class || db.DBInstanceClass}</small>
+                </div>
+                <Status value={db.status || db.DBInstanceStatus} />
+              </div>
+            ))
+          )}
         </section>
 
         <section className="panel">

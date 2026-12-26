@@ -425,3 +425,36 @@ def get_restore_jobs(region_name="us-east-2"):
             })
 
     return jobs
+
+def assign_rds_to_backup_plan(
+    plan_id,
+    db_instance_arn,
+    iam_role_arn,
+    selection_name="CloudGuard-RDS-Selection",
+    region_name=EC2_REGION
+):
+    """Assign an RDS database to an existing AWS Backup plan."""
+
+    if not db_instance_arn.startswith(
+        f"arn:aws:rds:{region_name}:"
+    ) or ":db:" not in db_instance_arn:
+        raise ValueError("Invalid RDS database ARN for the selected region")
+
+    client = get_backup_client(region_name)
+
+    response = client.create_backup_selection(
+        BackupPlanId=plan_id,
+        BackupSelection={
+            "SelectionName": selection_name,
+            "IamRoleArn": iam_role_arn,
+            "Resources": [db_instance_arn]
+        }
+    )
+
+    return {
+        "selection_id": response.get("SelectionId"),
+        "selection_name": selection_name,
+        "plan_id": plan_id,
+        "database_arn": db_instance_arn,
+        "region": region_name
+    }
